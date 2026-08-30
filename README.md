@@ -1,0 +1,93 @@
+# Meta Quest External Battery Watcher
+
+App Android simples para o Meta Quest 2 (e outros headsets baseados em Android/Horizon OS)
+que avisa quando uma bateria externa (power bank) conectada via USB-C para de alimentar o
+aparelho.
+
+## Problema que resolve
+
+Quem usa um grip com bateria externa (ex: BOBOVR B2) para prolongar a autonomia do Quest
+sabe que, quando a bateria externa acaba, o headset simplesmente para de ser carregado sem
+nenhum aviso — você só percebe quando a bateria interna também acaba e o jogo trava. Este
+app escuta o evento do sistema `ACTION_POWER_DISCONNECTED` e dispara uma notificação de
+alta prioridade com som assim que a alimentação externa cai, para você trocar ou recarregar
+a bateria a tempo.
+
+## Como funciona
+
+- Um `Foreground Service` (`PowerMonitorService`) fica ativo em segundo plano e registra um
+  `BroadcastReceiver` para os eventos `ACTION_POWER_CONNECTED` / `ACTION_POWER_DISCONNECTED`.
+- Quando o sistema informa que a alimentação foi desconectada, o app mostra uma notificação
+  de alta prioridade com som (`NotificationHelper`).
+- Um `BroadcastReceiver` separado (`PowerReceiver`) reinicia o serviço automaticamente após o
+  boot do dispositivo.
+- O app **não** faz polling contínuo do nível de bateria — ele só reage ao evento do sistema,
+  então o consumo de recursos é mínimo.
+
+## Requisitos
+
+- Android Studio (para compilar).
+- Android 6.0 (API 23) ou superior no headset.
+- `adb` (Android Debug Bridge), incluso no Android Studio ou instalável separadamente via
+  [platform-tools](https://developer.android.com/tools/releases/platform-tools).
+- Modo desenvolvedor + depuração USB habilitados no Quest.
+
+## Compilar o APK
+
+1. Instale o [Android Studio](https://developer.android.com/studio).
+2. Clone este repositório e abra a pasta no Android Studio.
+3. Aguarde a sincronização do Gradle (o Android Studio baixa as dependências automaticamente).
+4. Vá em `Build > Build Bundle(s) / APK(s) > Build APK(s)`.
+5. O APK gerado ficará em `app/build/outputs/apk/debug/app-debug.apk`.
+
+Alternativamente, pela linha de comando (dentro da pasta do projeto):
+
+```bash
+./gradlew assembleDebug
+```
+
+## Instalar no Meta Quest
+
+1. Habilite o **Modo desenvolvedor** no app oficial do Meta Quest (associado à sua conta) e
+   ative a **Depuração USB** nas configurações do headset.
+2. Conecte o Quest ao computador via USB-C e autorize a depuração quando aparecer o prompt
+   dentro do headset.
+3. Confirme que o dispositivo foi reconhecido:
+   ```bash
+   adb devices
+   ```
+4. Instale o APK:
+   ```bash
+   adb install -r "caminho/para/app-debug.apk"
+   ```
+5. No Quest, vá em **Apps > Unknown Sources** (fontes desconhecidas) e abra o
+   **Meta Quest External Battery Watcher**.
+6. Toque em **Testar alerta** para confirmar que a notificação e o som funcionam.
+7. Conceda a permissão de notificações quando solicitado.
+
+## Testando o cenário real
+
+1. Deixe a bateria externa alimentando o Quest normalmente.
+2. Inicie um jogo ou app qualquer para simular uso normal.
+3. Desconecte ou deixe a bateria externa acabar.
+4. Verifique se a notificação sonora é disparada.
+
+## Observações e limitações
+
+- Esta é uma primeira versão e **precisa ser validada em uso real**, headset por headset —
+  o comportamento de `ACTION_POWER_DISCONNECTED` em segundo plano pode variar conforme a
+  versão do Horizon OS.
+- Testado originalmente com o grip BOBOVR B2, mas deve funcionar com qualquer bateria externa
+  que alimente o headset via USB-C, já que o app reage a um evento genérico do Android.
+- Não há garantia de que o Horizon OS não aplique políticas próprias de economia de energia
+  que atrasem ou suprimam o evento — se isso acontecer no seu headset, abra uma issue.
+
+## Contribuindo
+
+Sinta-se à vontade para abrir issues relatando o comportamento em outros headsets/baterias,
+ou enviar pull requests com melhorias (por exemplo, configurações de som/vibração, ou testes
+em outros dispositivos Android com bateria externa).
+
+## Licença
+
+MIT — use, modifique e distribua livremente.
