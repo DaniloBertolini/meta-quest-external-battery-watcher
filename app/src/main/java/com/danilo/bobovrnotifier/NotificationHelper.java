@@ -12,9 +12,14 @@ import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public final class NotificationHelper {
     // Bumped on every change to the channel's sound/vibration: once a channel
@@ -38,8 +43,11 @@ public final class NotificationHelper {
     // The alert currently playing, if any. Held so that starting a new one
     // interrupts it instead of layering on top — which matters most when the
     // user is auditioning sounds in the settings screen.
-    private static MediaPlayer currentPlayer;
+    private static Playback current;
     private static final Object PLAYER_LOCK = new Object();
+
+    private static final long FADE_MS = 120;
+    private static final int FADE_STEPS = 6;
 
     private NotificationHelper() {}
 
@@ -121,12 +129,14 @@ public final class NotificationHelper {
         manager.notify(NOTIFICATION_ID, builder.build());
 
         AlertSettings settings = new AlertSettings(context);
-        playAlert(context, settings.getSound(), settings.getPlaybackVolume());
-        if (settings.isVibrationEnabled()) vibrate(context);
+        int durationSeconds = settings.getDurationSeconds();
+        playAlert(context, settings.getSound(), settings.getPlaybackVolume(), durationSeconds);
+        if (settings.isVibrationEnabled()) vibrate(context, durationSeconds);
     }
 
     /**
-     * Plays the alert at the given sound/volume.
+     * Plays the alert at the given sound/volume, cutting it off after
+     * `durationSeconds`.
      *
      * On Horizon OS (Quest) `dumpsys audio` reports STREAM_ALARM as "aliased to
      * STREAM_MUSIC", so an alarm-usage sound gets NO independent system volume —
@@ -137,9 +147,10 @@ public final class NotificationHelper {
      * What makes the alert audible mid-game is:
      *   1. requesting transient audio focus, so the running game ducks its own
      *      audio while the alert plays, and
-     *   2. the alert being long and distinctly non-notification.
+     *   2. the alert being distinctly non-notification.
      */
-    public static void playAlert(final Context context, AlertSound sound, float volume) {
+    public static void playAlert(final Context context, AlertSound sound, float volume,
+                                 int durationSeconds) {
         stopAlert();
         if (volume <= 0f) return;
 
@@ -155,33 +166,31 @@ public final class NotificationHelper {
             final AudioFocusHolder focus = requestDuckingFocus(audioManager, attributes);
 
             MediaPlayer player = new MediaPlayer();
+            final Playback playback = new Playback(player, focus, audioManager);
             player.setAudioAttributes(attributes);
             player.setDataSource(context,
                     Uri.parse("android.resource://" + context.getPackageName() + "/" + sound.rawResId));
             player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override
                 public void onCompletion(MediaPlayer mp) {
-                    forget(mp);
-                    mp.release();
-                    focus.abandon(audioManager);
+                    finish(playback);
                 }
             });
             player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 @Override
                 public boolean onError(MediaPlayer mp, int what, int extra) {
                     Log.w(TAG, "MediaPlayer erro what=" + what + " extra=" + extra);
-                    forget(mp);
-                    mp.release();
-                    focus.abandon(audioManager);
+                    finish(playback);
                     return true;
                 }
             });
             player.prepare();
             player.setVolume(volume, volume);
             synchronized (PLAYER_LOCK) {
-                currentPlayer = player;
+                current = playback;
             }
             player.start();
+            scheduleFadeOut(playback, volume, durationSeconds * 1000L);
         } catch (Exception e) {
             Log.w(TAG, "Falha ao tocar o alerta de alarme", e);
         }
@@ -189,30 +198,101 @@ public final class NotificationHelper {
 
     /** Stops the alert currently playing, if any. Safe to call when nothing is. */
     public static void stopAlert() {
-        MediaPlayer player;
+        Playback playback;
         synchronized (PLAYER_LOCK) {
-            player = currentPlayer;
-            currentPlayer = null;
+            playback = current;
+            current = null;
         }
-        if (player == null) return;
-        try {
-            player.stop();
-        } catch (Exception e) {
-            Log.w(TAG, "Falha ao parar o alerta", e);
-        }
-        player.release();
+        if (playback != null) playback.release();
     }
 
-    private static void forget(MediaPlayer player) {
+    /**
+     * Ends the alert at `durationMs` with a brief fade instead of a hard cut.
+     *
+     * The sounds are continuous tones, so stopping mid-waveform produces an
+     * audible click; ramping the gain down over the last few frames avoids it.
+     */
+    private static void scheduleFadeOut(final Playback playback, final float volume,
+                                        long durationMs) {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        long fadeMs = Math.min(FADE_MS, durationMs);
+        long fadeStart = durationMs - fadeMs;
+
+        for (int step = 1; step <= FADE_STEPS; step++) {
+            final float level = volume * (1f - (float) step / FADE_STEPS);
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    playback.setVolumeIfCurrent(level);
+                }
+            }, fadeStart + fadeMs * step / FADE_STEPS);
+        }
+
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                finish(playback);
+            }
+        }, durationMs);
+    }
+
+    private static void finish(Playback playback) {
         synchronized (PLAYER_LOCK) {
-            if (currentPlayer == player) currentPlayer = null;
+            if (current != playback) return; // already superseded or stopped
+            current = null;
+        }
+        playback.release();
+    }
+
+    /**
+     * One in-flight alert: the player plus the audio focus it holds.
+     *
+     * Kept together because the focus has to be abandoned whenever the player
+     * goes away — including when the alert is cut short, where onCompletion
+     * never fires and the game would otherwise stay ducked indefinitely.
+     */
+    private static final class Playback {
+        private final MediaPlayer player;
+        private final AudioFocusHolder focus;
+        private final AudioManager audioManager;
+        private boolean released;
+
+        Playback(MediaPlayer player, AudioFocusHolder focus, AudioManager audioManager) {
+            this.player = player;
+            this.focus = focus;
+            this.audioManager = audioManager;
+        }
+
+        void release() {
+            synchronized (this) {
+                if (released) return;
+                released = true;
+            }
+            try {
+                player.stop();
+            } catch (Exception e) {
+                Log.w(TAG, "Falha ao parar o alerta", e);
+            }
+            player.release();
+            focus.abandon(audioManager);
+        }
+
+        void setVolumeIfCurrent(float level) {
+            synchronized (this) {
+                if (released) return;
+                try {
+                    player.setVolume(level, level);
+                } catch (Exception e) {
+                    Log.w(TAG, "Falha ao ajustar o volume do alerta", e);
+                }
+            }
         }
     }
 
     // Vibration is driven here rather than by the notification channel so the
     // user can toggle it without the channel having to be recreated.
-    private static void vibrate(Context context) {
-        long[] pattern = {0, 500, 250, 500, 250, 500};
+    private static void vibrate(Context context, int durationSeconds) {
+        long[] pattern = buzzPattern(durationSeconds * 1000L);
         try {
             Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
             if (vibrator == null || !vibrator.hasVibrator()) return;
@@ -225,6 +305,29 @@ public final class NotificationHelper {
         } catch (Exception e) {
             Log.w(TAG, "Falha ao vibrar", e);
         }
+    }
+
+    /** 500ms buzzes separated by 250ms, truncated to fit `totalMs`. */
+    private static long[] buzzPattern(long totalMs) {
+        final long buzz = 500;
+        final long gap = 250;
+        List<Long> pattern = new ArrayList<>();
+        pattern.add(0L); // initial delay before the first buzz
+
+        long elapsed = 0;
+        while (elapsed < totalMs) {
+            long thisBuzz = Math.min(buzz, totalMs - elapsed);
+            pattern.add(thisBuzz);
+            elapsed += thisBuzz;
+            if (elapsed >= totalMs) break;
+            long thisGap = Math.min(gap, totalMs - elapsed);
+            pattern.add(thisGap);
+            elapsed += thisGap;
+        }
+
+        long[] result = new long[pattern.size()];
+        for (int i = 0; i < result.length; i++) result[i] = pattern.get(i);
+        return result;
     }
 
     // Small holder so the API 26+ AudioFocusRequest object can be abandoned later

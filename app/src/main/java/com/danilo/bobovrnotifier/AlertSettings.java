@@ -14,8 +14,13 @@ public final class AlertSettings {
     private static final String KEY_SOUND = "sound";
     private static final String KEY_VOLUME = "volume_percent";
     private static final String KEY_VIBRATE = "vibrate";
+    private static final String KEY_DURATION = "duration_seconds";
 
     public static final int DEFAULT_VOLUME_PERCENT = 100;
+
+    /** The sounds in res/raw are all exactly MAX_DURATION_SECONDS long. */
+    public static final int MIN_DURATION_SECONDS = 1;
+    public static final int MAX_DURATION_SECONDS = 5;
 
     private final SharedPreferences prefs;
 
@@ -40,6 +45,17 @@ public final class AlertSettings {
 
     public void setVolumePercent(int percent) {
         prefs.edit().putInt(KEY_VOLUME, Math.max(0, Math.min(100, percent))).apply();
+    }
+
+    /** How long the alert plays, in seconds. */
+    public int getDurationSeconds() {
+        int value = prefs.getInt(KEY_DURATION, MAX_DURATION_SECONDS);
+        return Math.max(MIN_DURATION_SECONDS, Math.min(MAX_DURATION_SECONDS, value));
+    }
+
+    public void setDurationSeconds(int seconds) {
+        prefs.edit().putInt(KEY_DURATION, Math.max(MIN_DURATION_SECONDS,
+                Math.min(MAX_DURATION_SECONDS, seconds))).apply();
     }
 
     public boolean isVibrationEnabled() {

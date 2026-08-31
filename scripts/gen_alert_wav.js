@@ -45,7 +45,7 @@ function edgeEnvelope(posInBeep, beepDuration, ramp) {
 
 // 1. Sirene — alternating two-tone, like an ambulance. The original alert:
 // loud and unmistakable against game audio, so it stays the default.
-writeWav('alert_sirene', 4.5, (t) => {
+writeWav('alert_sirene', 5.0, (t) => {
     const beepDuration = 0.18;
     const cycle = beepDuration + 0.08;
     const posInCycle = t % cycle;
@@ -58,7 +58,7 @@ writeWav('alert_sirene', 4.5, (t) => {
 // 2. Bipes — bursts of three short high beeps with a pause between bursts.
 // Reads as "device wants attention" rather than "emergency"; less startling
 // than the siren but still cuts through.
-writeWav('alert_bipes', 4.5, (t) => {
+writeWav('alert_bipes', 5.0, (t) => {
     const burst = 0.15; // one beep + its gap
     const beepDuration = 0.09;
     const posInBurst = t % burst;
@@ -70,7 +70,7 @@ writeWav('alert_bipes', 4.5, (t) => {
 
 // 3. Grave — low pulsing horn. Sits under most game audio in frequency
 // instead of fighting it, which some people find easier on the ears at volume.
-writeWav('alert_grave', 4.5, (t) => {
+writeWav('alert_grave', 5.0, (t) => {
     const pulse = 0.75;
     const onDuration = 0.5;
     const posInPulse = t % pulse;
@@ -85,7 +85,7 @@ writeWav('alert_grave', 4.5, (t) => {
 
 // 4. Sino — ascending bell arpeggio. The gentle option, for people who don't
 // want to be jump-scared mid-game.
-writeWav('alert_sino', 4.5, (t) => {
+writeWav('alert_sino', 5.0, (t) => {
     const noteDuration = 0.45;
     const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
     const noteIndex = Math.floor(t / noteDuration);

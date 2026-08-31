@@ -32,17 +32,28 @@ e pule direto para a seção [Instalar no Meta Quest](#instalar-no-meta-quest).
 
 O APK é gerado automaticamente pelo GitHub Actions a partir do código deste repositório, e é
 assinado com a chave de debug padrão do Android (o app é distribuído por sideload, não pela
-loja da Meta). Se você já tinha uma versão instalada assinada com outra chave, desinstale-a
-antes.
+loja da Meta).
+
+> **Atualizando de uma versão anterior?** Desinstale antes:
+>
+> ```bash
+> adb uninstall com.danilo.bobovrnotifier
+> ```
+>
+> Cada build do CI gera sua própria chave de debug, então versões diferentes têm assinaturas
+> diferentes e o Android recusa a atualização por cima
+> (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). Desinstalar apaga as configurações do alerta.
 
 ## Personalizando o alerta
 
 A tela principal do app permite ajustar:
 
 - **Volume do alerta** — de 0% (mudo) a 100%, independente do volume do headset.
+- **Duração** — de 1 a 5 segundos. O alerta é cortado com um _fade_ curto no fim do tempo
+  escolhido, para não estalar no meio do tom.
 - **Som do alerta** — quatro opções: *Sirene* (padrão, o mais chamativo), *Bipes*, *Grave*
   e *Sino* (o mais suave). Ao selecionar um som, ele toca na hora para você ouvir.
-- **Vibração** — pode ser desligada.
+- **Vibração** — pode ser desligada. Acompanha a duração escolhida.
 
 As mudanças valem imediatamente para o próximo alerta, sem precisar reabrir o app.
 
@@ -91,7 +102,7 @@ Alternativamente, pela linha de comando (dentro da pasta do projeto):
    ```
 4. Instale o APK:
    ```bash
-   adb install -r "caminho/para/meta-quest-external-battery-watcher-1.1.apk"
+   adb install -r "caminho/para/meta-quest-external-battery-watcher-1.2.apk"
    ```
 5. No Quest, vá em **Apps > Unknown Sources** (fontes desconhecidas) e abra o
    **Meta Quest External Battery Watcher**.
