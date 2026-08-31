@@ -10,4 +10,14 @@ android {
         versionCode 1
         versionName '1.0'
     }
+
+    buildTypes {
+        release {
+            // Assinado com a chave de debug padrão: o app é distribuído por sideload
+            // (adb / SideQuest), não pela loja, então não há necessidade de um keystore
+            // próprio — e assim o build no CI não depende de segredos.
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+        }
+    }
 }

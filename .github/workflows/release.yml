@@ -1,0 +1,63 @@
+name: Build e publicar APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build do APK release
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Renomear o APK
+        id: apk
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = "tag" ] || VERSION="dev-${GITHUB_SHA::7}"
+          NAME="meta-quest-external-battery-watcher-${VERSION}.apk"
+          mv app/build/outputs/apk/release/app-release.apk "$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Anexar o APK ao build (sempre)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ${{ steps.apk.outputs.name }}
+
+      - name: Publicar a Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.apk.outputs.name }}
+        run: |
+          cat > notes.md <<'EOF'
+          Baixe o `.apk` abaixo e instale no headset com:
+
+          ```bash
+          adb install -r meta-quest-external-battery-watcher-*.apk
+          ```
+
+          Depois abra o app em **Apps > Unknown Sources** no Quest.
+
+          > O APK é assinado com a chave de debug padrão do Android. Se você já tinha uma
+          > versão instalada assinada com outra chave, desinstale antes de instalar esta.
+          EOF
+          gh release create "$GITHUB_REF_NAME" "$APK" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md

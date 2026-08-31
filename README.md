@@ -24,15 +24,28 @@ a bateria a tempo.
 - O app **não** faz polling contínuo do nível de bateria — ele só reage ao evento do sistema,
   então o consumo de recursos é mínimo.
 
+## Instalação rápida (APK pronto)
+
+Você **não precisa compilar nada**. Baixe o `.apk` mais recente na
+[página de Releases](https://github.com/DaniloBertolini/meta-quest-external-battery-watcher/releases/latest)
+e pule direto para a seção [Instalar no Meta Quest](#instalar-no-meta-quest).
+
+O APK é gerado automaticamente pelo GitHub Actions a partir do código deste repositório, e é
+assinado com a chave de debug padrão do Android (o app é distribuído por sideload, não pela
+loja da Meta). Se você já tinha uma versão instalada assinada com outra chave, desinstale-a
+antes.
+
 ## Requisitos
 
-- Android Studio (para compilar).
 - Android 6.0 (API 23) ou superior no headset.
 - `adb` (Android Debug Bridge), incluso no Android Studio ou instalável separadamente via
   [platform-tools](https://developer.android.com/tools/releases/platform-tools).
 - Modo desenvolvedor + depuração USB habilitados no Quest.
 
-## Compilar o APK
+## Compilar o APK (opcional)
+
+Só é necessário se você quiser modificar o app. Requer o
+[Android Studio](https://developer.android.com/studio) instalado.
 
 1. Instale o [Android Studio](https://developer.android.com/studio).
 2. Clone este repositório e abra a pasta no Android Studio.
@@ -58,7 +71,7 @@ Alternativamente, pela linha de comando (dentro da pasta do projeto):
    ```
 4. Instale o APK:
    ```bash
-   adb install -r "caminho/para/app-debug.apk"
+   adb install -r "caminho/para/meta-quest-external-battery-watcher-1.0.apk"
    ```
 5. No Quest, vá em **Apps > Unknown Sources** (fontes desconhecidas) e abra o
    **Meta Quest External Battery Watcher**.
@@ -87,6 +100,20 @@ Alternativamente, pela linha de comando (dentro da pasta do projeto):
 Sinta-se à vontade para abrir issues relatando o comportamento em outros headsets/baterias,
 ou enviar pull requests com melhorias (por exemplo, configurações de som/vibração, ou testes
 em outros dispositivos Android com bateria externa).
+
+## Publicando uma nova versão
+
+O workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) builda e publica
+o APK sozinho. Basta subir uma tag:
+
+```bash
+git tag v1.1
+git push origin v1.1
+```
+
+O Actions compila o `assembleRelease`, renomeia o APK com a versão e cria a Release já com o
+arquivo anexado. Também é possível rodá-lo manualmente pela aba **Actions** (`Run workflow`)
+— nesse caso o APK fica disponível como artefato do build, sem criar Release.
 
 ## Licença
 
