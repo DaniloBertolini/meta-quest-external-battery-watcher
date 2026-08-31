@@ -12,18 +12,34 @@ import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.util.Log;
 
 public final class NotificationHelper {
-    // Bumped from "bobovr_power_alarm": once a channel exists on a device,
-    // Android locks its sound/vibration settings forever, even if the code
-    // later points at a different sound resource. A new ID forces the new
-    // long alarm sound to actually apply for anyone who had the old build.
-    public static final String CHANNEL_ID = "bobovr_power_alarm_v2";
+    // Bumped on every change to the channel's sound/vibration: once a channel
+    // exists on a device, Android locks those settings forever, even if the code
+    // later says otherwise. A new ID is the only way to make the change apply for
+    // anyone who already had an older build installed.
+    //
+    // v3 makes the channel itself silent and non-vibrating. Sound and vibration
+    // are now driven entirely by the app (see playAlert), because the channel
+    // can't honour a volume slider or a sound the user changes at runtime.
+    public static final String CHANNEL_ID = "bobovr_power_alarm_v3";
     public static final String MONITOR_CHANNEL_ID = "bobovr_monitor";
     public static final int MONITOR_NOTIFICATION_ID = 7002;
     private static final int NOTIFICATION_ID = 7001;
     private static final String TAG = "NotificationHelper";
+
+    private static final String[] OBSOLETE_CHANNEL_IDS = {
+            "bobovr_power_alarm", "bobovr_power_alarm_v2"
+    };
+
+    // The alert currently playing, if any. Held so that starting a new one
+    // interrupts it instead of layering on top — which matters most when the
+    // user is auditioning sounds in the settings screen.
+    private static MediaPlayer currentPlayer;
+    private static final Object PLAYER_LOCK = new Object();
 
     private NotificationHelper() {}
 
@@ -33,22 +49,17 @@ public final class NotificationHelper {
         NotificationManager manager =
                 (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
 
-        // Clean up the old channel id so it doesn't linger as a duplicate
-        // entry in the system settings UI.
-        manager.deleteNotificationChannel("bobovr_power_alarm");
-
-        Uri sound = Uri.parse("android.resource://" + context.getPackageName() + "/" + R.raw.bobovr_alert);
-        AudioAttributes attributes = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build();
+        // Clean up old channel ids so they don't linger as duplicate entries in
+        // the system settings UI.
+        for (String obsolete : OBSOLETE_CHANNEL_IDS) {
+            manager.deleteNotificationChannel(obsolete);
+        }
 
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID, "BOBOVR", NotificationManager.IMPORTANCE_HIGH);
         channel.setDescription("Alertas de energia do BOBOVR");
-        channel.setSound(sound, attributes);
-        channel.enableVibration(true);
-        channel.setVibrationPattern(new long[]{0, 500, 250, 500, 250, 500});
+        channel.setSound(null, null);
+        channel.enableVibration(false);
         channel.setBypassDnd(true);
         manager.createNotificationChannel(channel);
 
@@ -108,19 +119,30 @@ public final class NotificationHelper {
                 .setContentIntent(pendingIntent);
 
         manager.notify(NOTIFICATION_ID, builder.build());
-        playAlarmSound(context);
+
+        AlertSettings settings = new AlertSettings(context);
+        playAlert(context, settings.getSound(), settings.getPlaybackVolume());
+        if (settings.isVibrationEnabled()) vibrate(context);
     }
 
-    // Plays the alert ourselves, in addition to the notification channel sound.
-    //
-    // On Horizon OS (Quest) `dumpsys audio` reports STREAM_ALARM as "aliased to
-    // STREAM_MUSIC", so an alarm-usage sound gets NO independent volume — it comes
-    // out at exactly the same level as the game. Volume alone can therefore never
-    // make this stand out. What actually makes it audible mid-game is:
-    //   1. requesting transient audio focus, so the running game ducks its own
-    //      audio while the alert plays, and
-    //   2. the alert being a long, distinctly non-notification siren.
-    private static void playAlarmSound(final Context context) {
+    /**
+     * Plays the alert at the given sound/volume.
+     *
+     * On Horizon OS (Quest) `dumpsys audio` reports STREAM_ALARM as "aliased to
+     * STREAM_MUSIC", so an alarm-usage sound gets NO independent system volume —
+     * it comes out at exactly the same level as the game, and the headset's volume
+     * buttons move both together. That is why the volume setting is applied here,
+     * as a gain on our own player, instead of on a system stream.
+     *
+     * What makes the alert audible mid-game is:
+     *   1. requesting transient audio focus, so the running game ducks its own
+     *      audio while the alert plays, and
+     *   2. the alert being long and distinctly non-notification.
+     */
+    public static void playAlert(final Context context, AlertSound sound, float volume) {
+        stopAlert();
+        if (volume <= 0f) return;
+
         try {
             final AudioManager audioManager =
                     (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
@@ -135,10 +157,11 @@ public final class NotificationHelper {
             MediaPlayer player = new MediaPlayer();
             player.setAudioAttributes(attributes);
             player.setDataSource(context,
-                    Uri.parse("android.resource://" + context.getPackageName() + "/" + R.raw.bobovr_alert));
+                    Uri.parse("android.resource://" + context.getPackageName() + "/" + sound.rawResId));
             player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override
                 public void onCompletion(MediaPlayer mp) {
+                    forget(mp);
                     mp.release();
                     focus.abandon(audioManager);
                 }
@@ -147,16 +170,60 @@ public final class NotificationHelper {
                 @Override
                 public boolean onError(MediaPlayer mp, int what, int extra) {
                     Log.w(TAG, "MediaPlayer erro what=" + what + " extra=" + extra);
+                    forget(mp);
                     mp.release();
                     focus.abandon(audioManager);
                     return true;
                 }
             });
             player.prepare();
-            player.setVolume(1f, 1f);
+            player.setVolume(volume, volume);
+            synchronized (PLAYER_LOCK) {
+                currentPlayer = player;
+            }
             player.start();
         } catch (Exception e) {
             Log.w(TAG, "Falha ao tocar o alerta de alarme", e);
+        }
+    }
+
+    /** Stops the alert currently playing, if any. Safe to call when nothing is. */
+    public static void stopAlert() {
+        MediaPlayer player;
+        synchronized (PLAYER_LOCK) {
+            player = currentPlayer;
+            currentPlayer = null;
+        }
+        if (player == null) return;
+        try {
+            player.stop();
+        } catch (Exception e) {
+            Log.w(TAG, "Falha ao parar o alerta", e);
+        }
+        player.release();
+    }
+
+    private static void forget(MediaPlayer player) {
+        synchronized (PLAYER_LOCK) {
+            if (currentPlayer == player) currentPlayer = null;
+        }
+    }
+
+    // Vibration is driven here rather than by the notification channel so the
+    // user can toggle it without the channel having to be recreated.
+    private static void vibrate(Context context) {
+        long[] pattern = {0, 500, 250, 500, 250, 500};
+        try {
+            Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1));
+            } else {
+                vibrator.vibrate(pattern, -1);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Falha ao vibrar", e);
         }
     }
 

@@ -35,6 +35,26 @@ assinado com a chave de debug padrão do Android (o app é distribuído por side
 loja da Meta). Se você já tinha uma versão instalada assinada com outra chave, desinstale-a
 antes.
 
+## Personalizando o alerta
+
+A tela principal do app permite ajustar:
+
+- **Volume do alerta** — de 0% (mudo) a 100%, independente do volume do headset.
+- **Som do alerta** — quatro opções: *Sirene* (padrão, o mais chamativo), *Bipes*, *Grave*
+  e *Sino* (o mais suave). Ao selecionar um som, ele toca na hora para você ouvir.
+- **Vibração** — pode ser desligada.
+
+As mudanças valem imediatamente para o próximo alerta, sem precisar reabrir o app.
+
+> **Por que o volume é ajustado dentro do app?** No Horizon OS o `STREAM_ALARM` é *aliased*
+> para o `STREAM_MUSIC` — ou seja, o alerta sai exatamente no mesmo nível do jogo e os botões
+> de volume do headset mexem nos dois juntos. Por isso o app aplica o volume no seu próprio
+> player, que é o único ponto onde dá para separar um do outro.
+
+Os sons são gerados por [`scripts/gen_alert_wav.js`](scripts/gen_alert_wav.js) (Node, sem
+dependências). Para mexer neles ou adicionar novos, edite o script e rode `node
+scripts/gen_alert_wav.js`.
+
 ## Requisitos
 
 - Android 6.0 (API 23) ou superior no headset.
@@ -71,7 +91,7 @@ Alternativamente, pela linha de comando (dentro da pasta do projeto):
    ```
 4. Instale o APK:
    ```bash
-   adb install -r "caminho/para/meta-quest-external-battery-watcher-1.0.apk"
+   adb install -r "caminho/para/meta-quest-external-battery-watcher-1.1.apk"
    ```
 5. No Quest, vá em **Apps > Unknown Sources** (fontes desconhecidas) e abra o
    **Meta Quest External Battery Watcher**.
